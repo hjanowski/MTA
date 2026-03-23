@@ -1,0 +1,701 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Multi-Touch Attribution — Data Flow Visualization</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0a0e1a;--surface:#111827;--surface2:#1a2236;--surface3:#1e293b;
+  --border:#2d3a52;--border-light:#3b4d6e;
+  --text:#e2e8f0;--text-dim:#94a3b8;--text-muted:#64748b;
+  --accent:#3b82f6;--accent-light:#60a5fa;--accent-glow:rgba(59,130,246,.3);
+  --green:#10b981;--green-bg:rgba(16,185,129,.1);--green-border:rgba(16,185,129,.3);
+  --purple:#8b5cf6;--purple-bg:rgba(139,92,246,.1);--purple-border:rgba(139,92,246,.3);
+  --orange:#f59e0b;--orange-bg:rgba(245,158,11,.1);--orange-border:rgba(245,158,11,.3);
+  --cyan:#06b6d4;--cyan-bg:rgba(6,182,212,.1);--cyan-border:rgba(6,182,212,.3);
+  --pink:#ec4899;--pink-bg:rgba(236,72,153,.1);--pink-border:rgba(236,72,153,.3);
+  --radius:12px;
+}
+html{font-size:15px;scroll-behavior:smooth}
+body{
+  font-family:'Inter',-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;
+  background:var(--bg);color:var(--text);min-height:100vh;
+  background-image:
+    radial-gradient(ellipse 80% 50% at 50% -20%, rgba(59,130,246,.08), transparent),
+    radial-gradient(ellipse 60% 40% at 80% 100%, rgba(139,92,246,.06), transparent);
+}
+
+/* Header */
+.header{
+  text-align:center;padding:48px 24px 32px;position:relative;
+}
+.header::after{
+  content:'';position:absolute;bottom:0;left:50%;transform:translateX(-50%);
+  width:120px;height:2px;background:linear-gradient(90deg,transparent,var(--accent),transparent);
+}
+.header h1{
+  font-size:2rem;font-weight:800;letter-spacing:-.03em;
+  background:linear-gradient(135deg,var(--accent-light),var(--purple),var(--pink));
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent;
+  background-clip:text;margin-bottom:8px;
+}
+.header p{color:var(--text-dim);font-size:.95rem;max-width:600px;margin:0 auto}
+
+/* Progress bar */
+.progress-bar{
+  display:flex;align-items:center;justify-content:center;gap:0;
+  padding:32px 24px 8px;max-width:700px;margin:0 auto;
+}
+.progress-step{
+  display:flex;align-items:center;justify-content:center;
+  width:44px;height:44px;border-radius:50%;
+  background:var(--surface2);border:2px solid var(--border);
+  font-size:.85rem;font-weight:700;color:var(--text-muted);
+  transition:all .5s cubic-bezier(.4,0,.2,1);position:relative;z-index:2;
+  cursor:default;
+}
+.progress-step.active{
+  background:linear-gradient(135deg,var(--accent),var(--purple));
+  border-color:var(--accent);color:#fff;
+  box-shadow:0 0 20px var(--accent-glow),0 0 40px rgba(139,92,246,.15);
+  transform:scale(1.15);
+}
+.progress-step.done{
+  background:var(--green);border-color:var(--green);color:#fff;
+  box-shadow:0 0 12px rgba(16,185,129,.3);
+}
+.progress-line{
+  flex:1;height:3px;background:var(--border);position:relative;z-index:1;
+  max-width:120px;border-radius:2px;overflow:hidden;
+}
+.progress-line-fill{
+  height:100%;width:0;background:linear-gradient(90deg,var(--green),var(--accent));
+  border-radius:2px;transition:width .6s cubic-bezier(.4,0,.2,1);
+}
+.progress-line.filled .progress-line-fill{width:100%}
+
+/* Button area */
+.controls{
+  display:flex;justify-content:center;gap:12px;padding:20px 24px 12px;
+}
+.btn{
+  padding:12px 32px;border-radius:50px;border:none;cursor:pointer;
+  font-size:.9rem;font-weight:600;transition:all .3s ease;
+  display:inline-flex;align-items:center;gap:8px;
+}
+.btn-primary{
+  background:linear-gradient(135deg,var(--accent),var(--purple));
+  color:#fff;box-shadow:0 4px 15px rgba(59,130,246,.3);
+}
+.btn-primary:hover{
+  transform:translateY(-2px);box-shadow:0 6px 25px rgba(59,130,246,.4);
+}
+.btn-primary:active{transform:translateY(0)}
+.btn-primary:disabled{
+  opacity:.4;cursor:not-allowed;transform:none;
+  box-shadow:none;
+}
+.btn-secondary{
+  background:var(--surface2);color:var(--text-dim);border:1px solid var(--border);
+}
+.btn-secondary:hover{border-color:var(--text-muted);color:var(--text)}
+
+/* Flow container */
+.flow-area{
+  max-width:1100px;margin:0 auto;padding:24px 24px 80px;
+  display:flex;flex-direction:column;gap:0;
+}
+
+/* Step card */
+.step-card{
+  opacity:0;transform:translateY(40px) scale(.96);
+  transition:all .7s cubic-bezier(.4,0,.2,1);
+  pointer-events:none;max-height:0;overflow:hidden;
+  margin-bottom:0;
+}
+.step-card.visible{
+  opacity:1;transform:translateY(0) scale(1);
+  pointer-events:auto;max-height:2000px;
+  margin-bottom:24px;
+}
+
+/* Connector line between steps */
+.step-connector{
+  display:flex;justify-content:center;opacity:0;max-height:0;overflow:hidden;
+  transition:all .5s ease .2s;
+}
+.step-connector.visible{opacity:1;max-height:80px}
+.step-connector-line{
+  width:3px;height:48px;position:relative;
+  background:linear-gradient(180deg,var(--accent),var(--purple));
+  border-radius:2px;
+}
+.step-connector-line::after{
+  content:'';position:absolute;bottom:-6px;left:50%;transform:translateX(-50%);
+  width:0;height:0;border-left:7px solid transparent;border-right:7px solid transparent;
+  border-top:8px solid var(--purple);
+}
+
+/* Card inner */
+.card-inner{
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
+  overflow:hidden;position:relative;
+}
+.card-inner::before{
+  content:'';position:absolute;top:0;left:0;right:0;height:3px;
+}
+.step-1 .card-inner::before{background:linear-gradient(90deg,var(--green),var(--cyan))}
+.step-2 .card-inner::before{background:linear-gradient(90deg,var(--orange),var(--pink))}
+.step-3 .card-inner::before{background:linear-gradient(90deg,var(--purple),var(--accent))}
+.step-4 .card-inner::before{background:linear-gradient(90deg,var(--pink),var(--accent))}
+
+.card-header{
+  padding:24px 28px 20px;display:flex;align-items:center;gap:16px;
+}
+.card-number{
+  width:48px;height:48px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  font-size:1.1rem;font-weight:800;flex-shrink:0;
+}
+.step-1 .card-number{background:var(--green-bg);color:var(--green);border:2px solid var(--green-border)}
+.step-2 .card-number{background:var(--orange-bg);color:var(--orange);border:2px solid var(--orange-border)}
+.step-3 .card-number{background:var(--purple-bg);color:var(--purple);border:2px solid var(--purple-border)}
+.step-4 .card-number{background:var(--pink-bg);color:var(--pink);border:2px solid var(--pink-border)}
+
+.card-title-group{flex:1}
+.card-title{font-size:1.15rem;font-weight:700;margin-bottom:4px}
+.card-subtitle{font-size:.82rem;color:var(--text-dim);line-height:1.4}
+
+/* Card body */
+.card-body{padding:0 28px 28px}
+
+/* Step 1: Data Capture */
+.data-sources{
+  display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px;
+}
+.source-card{
+  background:var(--surface2);border:1px solid var(--border);border-radius:10px;
+  padding:20px;text-align:center;transition:all .3s ease;
+  position:relative;overflow:hidden;
+}
+.source-card::after{
+  content:'';position:absolute;inset:0;
+  background:linear-gradient(135deg,rgba(16,185,129,.05),rgba(6,182,212,.05));
+  opacity:0;transition:opacity .3s;
+}
+.source-card:hover::after{opacity:1}
+.source-card:hover{border-color:var(--green-border);transform:translateY(-2px)}
+.source-icon{
+  font-size:2rem;margin-bottom:10px;display:block;
+}
+.source-card:first-child .source-icon{color:var(--green)}
+.source-card:last-child .source-icon{color:var(--cyan)}
+.source-name{font-weight:700;font-size:.95rem;margin-bottom:4px}
+.source-desc{font-size:.78rem;color:var(--text-dim);line-height:1.4}
+
+.data-cloud-box{
+  background:linear-gradient(135deg,rgba(59,130,246,.08),rgba(139,92,246,.08));
+  border:1px solid rgba(59,130,246,.2);border-radius:10px;
+  padding:18px 20px;display:flex;align-items:center;gap:14px;
+}
+.data-cloud-icon{font-size:1.5rem;color:var(--accent-light)}
+.data-cloud-text .dc-title{font-weight:600;font-size:.9rem;margin-bottom:2px}
+.data-cloud-text .dc-desc{font-size:.78rem;color:var(--text-dim)}
+
+/* Animated data particles */
+.particle-field{
+  position:relative;height:60px;margin:16px 0;display:flex;align-items:center;justify-content:center;
+}
+.particle-track{
+  width:80%;height:3px;background:var(--border);border-radius:2px;position:relative;
+}
+.particle{
+  position:absolute;width:8px;height:8px;border-radius:50%;top:-2.5px;
+  animation:particleMove 2s infinite ease-in-out;
+}
+.particle:nth-child(1){background:var(--green);animation-delay:0s}
+.particle:nth-child(2){background:var(--cyan);animation-delay:.5s}
+.particle:nth-child(3){background:var(--accent);animation-delay:1s}
+.particle:nth-child(4){background:var(--purple);animation-delay:1.5s}
+@keyframes particleMove{
+  0%{left:0;opacity:0}
+  10%{opacity:1}
+  90%{opacity:1}
+  100%{left:calc(100% - 8px);opacity:0}
+}
+
+/* Step 2: DMO Mapping */
+.mapping-grid{display:flex;flex-direction:column;gap:10px}
+.mapping-row{
+  display:flex;align-items:center;gap:0;
+  animation:fadeSlideIn .5s ease backwards;
+}
+.mapping-row:nth-child(2){animation-delay:.1s}
+.mapping-row:nth-child(3){animation-delay:.2s}
+.mapping-row:nth-child(4){animation-delay:.3s}
+.mapping-row:nth-child(5){animation-delay:.4s}
+
+@keyframes fadeSlideIn{
+  from{opacity:0;transform:translateX(-20px)}
+  to{opacity:1;transform:translateX(0)}
+}
+
+.map-source,.map-target{
+  flex:1;padding:12px 16px;border-radius:8px;font-size:.85rem;font-weight:600;
+  display:flex;align-items:center;gap:10px;
+}
+.map-source{
+  background:var(--surface2);border:1px solid var(--border);justify-content:flex-end;text-align:right;
+}
+.map-arrow{
+  width:80px;display:flex;align-items:center;justify-content:center;flex-shrink:0;
+  position:relative;
+}
+.map-arrow-line{
+  width:100%;height:2px;position:relative;
+  background:linear-gradient(90deg,var(--orange),var(--pink));
+}
+.map-arrow-line::after{
+  content:'';position:absolute;right:-1px;top:-5px;
+  width:0;height:0;border-top:6px solid transparent;border-bottom:6px solid transparent;
+  border-left:8px solid var(--pink);
+}
+.map-target{
+  background:linear-gradient(135deg,rgba(245,158,11,.08),rgba(236,72,153,.08));
+  border:1px solid rgba(245,158,11,.2);
+}
+.map-source i,.map-target i{font-size:.8rem}
+.map-source i{color:var(--text-muted)}
+.map-target i{color:var(--orange)}
+.map-label{font-size:.72rem;color:var(--text-dim);font-weight:500;text-align:center;margin-top:10px;font-style:italic}
+
+/* Step 3: Engagement Signal */
+.signal-config{
+  display:grid;grid-template-columns:1fr 1fr;gap:14px;
+}
+.signal-field{
+  background:var(--surface2);border:1px solid var(--border);border-radius:10px;
+  padding:16px;transition:all .3s ease;
+}
+.signal-field:hover{border-color:var(--purple-border)}
+.signal-field-label{
+  font-size:.72rem;font-weight:600;text-transform:uppercase;letter-spacing:.08em;
+  color:var(--text-muted);margin-bottom:8px;display:flex;align-items:center;gap:6px;
+}
+.signal-field-label i{color:var(--purple);font-size:.7rem}
+.signal-field-value{
+  background:var(--surface);border:1px solid var(--border);border-radius:6px;
+  padding:10px 14px;font-size:.85rem;font-weight:500;color:var(--accent-light);
+  display:flex;align-items:center;gap:8px;
+}
+.signal-field-value i{color:var(--purple);font-size:.75rem}
+.signal-note{
+  grid-column:1/-1;background:linear-gradient(135deg,rgba(139,92,246,.06),rgba(59,130,246,.06));
+  border:1px solid rgba(139,92,246,.15);border-radius:8px;
+  padding:12px 16px;font-size:.8rem;color:var(--text-dim);line-height:1.5;
+  display:flex;align-items:flex-start;gap:10px;
+}
+.signal-note i{color:var(--purple);margin-top:2px;flex-shrink:0}
+
+/* Step 4: MTA UI */
+.mta-ui-mock{
+  background:var(--surface2);border:1px solid var(--border);border-radius:10px;
+  overflow:hidden;
+}
+.mta-ui-titlebar{
+  padding:10px 16px;background:var(--surface3);border-bottom:1px solid var(--border);
+  display:flex;align-items:center;gap:8px;font-size:.78rem;color:var(--text-dim);
+}
+.mta-ui-titlebar i{color:var(--pink)}
+.mta-ui-body{padding:20px}
+.mta-section{margin-bottom:18px}
+.mta-section:last-child{margin-bottom:0}
+.mta-section-title{
+  font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;
+  color:var(--text-muted);margin-bottom:10px;
+}
+.signal-list{display:flex;flex-direction:column;gap:8px}
+.signal-item{
+  display:flex;align-items:center;gap:12px;
+  background:var(--surface);border:1px solid var(--border);border-radius:8px;
+  padding:10px 14px;transition:all .3s ease;cursor:pointer;
+}
+.signal-item:hover{border-color:var(--pink-border)}
+.signal-check{
+  width:20px;height:20px;border-radius:4px;border:2px solid var(--border);
+  display:flex;align-items:center;justify-content:center;
+  transition:all .3s ease;font-size:.65rem;color:transparent;
+}
+.signal-item.selected .signal-check{
+  background:var(--pink);border-color:var(--pink);color:#fff;
+}
+.signal-item-name{font-size:.85rem;font-weight:500;flex:1}
+.signal-item-type{font-size:.7rem;color:var(--text-muted);padding:3px 8px;background:var(--surface2);border-radius:20px}
+
+.conversion-metric-box{
+  background:linear-gradient(135deg,rgba(236,72,153,.08),rgba(59,130,246,.08));
+  border:1px solid rgba(236,72,153,.2);border-radius:8px;
+  padding:14px 16px;display:flex;align-items:center;gap:12px;
+}
+.conv-icon{
+  width:40px;height:40px;border-radius:50%;
+  background:var(--pink-bg);border:1px solid var(--pink-border);
+  display:flex;align-items:center;justify-content:center;
+  font-size:1rem;color:var(--pink);
+}
+.conv-text .conv-label{font-size:.72rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:.05em}
+.conv-text .conv-value{font-size:.95rem;font-weight:700;color:var(--pink);margin-top:2px}
+
+/* Pulsing glow for active step */
+@keyframes pulseGlow{
+  0%,100%{box-shadow:0 0 20px rgba(59,130,246,.15)}
+  50%{box-shadow:0 0 35px rgba(59,130,246,.25),0 0 60px rgba(139,92,246,.1)}
+}
+.step-card.visible .card-inner{animation:pulseGlow 3s ease-in-out infinite}
+.step-card.past .card-inner{animation:none;opacity:.85}
+
+/* Completion banner */
+.completion-banner{
+  opacity:0;transform:translateY(30px);transition:all .7s ease;
+  pointer-events:none;max-height:0;overflow:hidden;
+}
+.completion-banner.visible{
+  opacity:1;transform:translateY(0);pointer-events:auto;max-height:300px;margin-top:16px;
+}
+.completion-inner{
+  background:linear-gradient(135deg,rgba(16,185,129,.1),rgba(59,130,246,.1));
+  border:1px solid rgba(16,185,129,.25);border-radius:var(--radius);
+  padding:28px;text-align:center;
+}
+.completion-inner i{font-size:2.5rem;color:var(--green);margin-bottom:12px}
+.completion-inner h3{font-size:1.2rem;font-weight:700;margin-bottom:8px}
+.completion-inner p{color:var(--text-dim);font-size:.9rem;line-height:1.5;max-width:500px;margin:0 auto}
+
+/* Responsive */
+@media(max-width:768px){
+  .header h1{font-size:1.5rem}
+  .data-sources{grid-template-columns:1fr}
+  .signal-config{grid-template-columns:1fr}
+  .mapping-row{flex-direction:column}
+  .map-arrow{width:auto;transform:rotate(90deg);height:40px;width:60px}
+  .map-source,.map-target{justify-content:center;text-align:center}
+  .card-body{padding:0 16px 20px}
+  .card-header{padding:16px}
+}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>Multi-Touch Attribution</h1>
+  <p>Understand the end-to-end data flow from engagement capture to attribution insights</p>
+</div>
+
+<div class="progress-bar" id="progressBar">
+  <div class="progress-step" data-step="1">1</div>
+  <div class="progress-line"><div class="progress-line-fill"></div></div>
+  <div class="progress-step" data-step="2">2</div>
+  <div class="progress-line"><div class="progress-line-fill"></div></div>
+  <div class="progress-step" data-step="3">3</div>
+  <div class="progress-line"><div class="progress-line-fill"></div></div>
+  <div class="progress-step" data-step="4">4</div>
+</div>
+
+<div class="controls">
+  <button class="btn btn-secondary" id="resetBtn" onclick="resetFlow()" style="display:none">
+    <i class="fa-solid fa-rotate-left"></i> Reset
+  </button>
+  <button class="btn btn-primary" id="nextBtn" onclick="advanceStep()">
+    <i class="fa-solid fa-play"></i> <span id="nextBtnText">Start</span>
+  </button>
+</div>
+
+<div class="flow-area" id="flowArea">
+  <!-- Step 1 -->
+  <div class="step-card step-1" id="step1">
+    <div class="card-inner">
+      <div class="card-header">
+        <div class="card-number">1</div>
+        <div class="card-title-group">
+          <div class="card-title">Capture Engagement Data</div>
+          <div class="card-subtitle">Collect user interactions from your website or mobile app via SDK events and GA4</div>
+        </div>
+      </div>
+      <div class="card-body">
+        <div class="data-sources">
+          <div class="source-card">
+            <span class="source-icon"><i class="fa-solid fa-code"></i></span>
+            <div class="source-name">SDK Integration</div>
+            <div class="source-desc">Track custom events like "Add to Cart", page views, form submissions, and more</div>
+          </div>
+          <div class="source-card">
+            <span class="source-icon"><i class="fa-solid fa-chart-line"></i></span>
+            <div class="source-name">Google Analytics 4</div>
+            <div class="source-desc">Import GA4 events and parameters for a unified view of engagement</div>
+          </div>
+        </div>
+        <div class="particle-field">
+          <div class="particle-track">
+            <div class="particle"></div>
+            <div class="particle"></div>
+            <div class="particle"></div>
+            <div class="particle"></div>
+          </div>
+        </div>
+        <div class="data-cloud-box">
+          <div class="data-cloud-icon"><i class="fa-solid fa-cloud"></i></div>
+          <div class="data-cloud-text">
+            <div class="dc-title">Data Cloud</div>
+            <div class="dc-desc">Engagement events flow in via Data Streams and are unified in Data Cloud for downstream processing</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="step-connector" id="conn1">
+    <div class="step-connector-line"></div>
+  </div>
+
+  <!-- Step 2 -->
+  <div class="step-card step-2" id="step2">
+    <div class="card-inner">
+      <div class="card-header">
+        <div class="card-number">2</div>
+        <div class="card-title-group">
+          <div class="card-title">Map to Engagement DMOs</div>
+          <div class="card-subtitle">Transform raw event data into structured Data Model Objects used by the attribution engine</div>
+        </div>
+      </div>
+      <div class="card-body">
+        <div class="mapping-grid">
+          <div class="mapping-row">
+            <div class="map-source"><span>Add to Cart</span><i class="fa-solid fa-tag"></i></div>
+            <div class="map-arrow"><div class="map-arrow-line"></div></div>
+            <div class="map-target"><i class="fa-solid fa-cart-shopping"></i><span>Shopping Cart</span></div>
+          </div>
+          <div class="mapping-row">
+            <div class="map-source"><span>Category</span><i class="fa-solid fa-tag"></i></div>
+            <div class="map-arrow"><div class="map-arrow-line"></div></div>
+            <div class="map-target"><i class="fa-solid fa-layer-group"></i><span>Product Category</span></div>
+          </div>
+          <div class="mapping-row">
+            <div class="map-source"><span>Type</span><i class="fa-solid fa-tag"></i></div>
+            <div class="map-arrow"><div class="map-arrow-line"></div></div>
+            <div class="map-target"><i class="fa-solid fa-shirt"></i><span>Product Style</span></div>
+          </div>
+          <div class="mapping-row">
+            <div class="map-source"><span>Color</span><i class="fa-solid fa-tag"></i></div>
+            <div class="map-arrow"><div class="map-arrow-line"></div></div>
+            <div class="map-target"><i class="fa-solid fa-palette"></i><span>Product Color</span></div>
+          </div>
+          <div class="mapping-row">
+            <div class="map-source"><span>Campaign Name</span><i class="fa-solid fa-tag"></i></div>
+            <div class="map-arrow"><div class="map-arrow-line"></div></div>
+            <div class="map-target"><i class="fa-solid fa-bullhorn"></i><span>Campaign</span></div>
+          </div>
+        </div>
+        <div class="map-label">Map raw event fields to their corresponding Engagement DMO fields (e.g., Product Browser or custom DMO)</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="step-connector" id="conn2">
+    <div class="step-connector-line"></div>
+  </div>
+
+  <!-- Step 3 -->
+  <div class="step-card step-3" id="step3">
+    <div class="card-inner">
+      <div class="card-header">
+        <div class="card-number">3</div>
+        <div class="card-title-group">
+          <div class="card-title">Define Engagement Signals</div>
+          <div class="card-subtitle">Create signals from the mapped DMOs that will feed into the attribution model</div>
+        </div>
+      </div>
+      <div class="card-body">
+        <div class="signal-config">
+          <div class="signal-field">
+            <div class="signal-field-label"><i class="fa-solid fa-user"></i> Identity Field</div>
+            <div class="signal-field-value"><i class="fa-solid fa-fingerprint"></i> Unified Individual</div>
+          </div>
+          <div class="signal-field">
+            <div class="signal-field-label"><i class="fa-solid fa-bolt"></i> Event Field</div>
+            <div class="signal-field-value"><i class="fa-solid fa-calendar-check"></i> Engagement Event</div>
+          </div>
+          <div class="signal-field">
+            <div class="signal-field-label"><i class="fa-solid fa-signal"></i> Engagement Field</div>
+            <div class="signal-field-value"><i class="fa-solid fa-hand-pointer"></i> Engagement Type</div>
+          </div>
+          <div class="signal-field">
+            <div class="signal-field-label"><i class="fa-solid fa-clock"></i> Timestamp Field</div>
+            <div class="signal-field-value"><i class="fa-solid fa-calendar-days"></i> Event Timestamp</div>
+          </div>
+          <div class="signal-note">
+            <i class="fa-solid fa-circle-info"></i>
+            <span>Define signals for every engagement type you want to attribute, including the conversion metric itself. Be sure to include <strong>Campaign</strong> as a signal to enable campaign-level attribution analysis.</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="step-connector" id="conn3">
+    <div class="step-connector-line"></div>
+  </div>
+
+  <!-- Step 4 -->
+  <div class="step-card step-4" id="step4">
+    <div class="card-inner">
+      <div class="card-header">
+        <div class="card-number">4</div>
+        <div class="card-title-group">
+          <div class="card-title">Configure Multi-Touch Attribution</div>
+          <div class="card-subtitle">Select your engagement signals and conversion metric in the MTA configuration UI</div>
+        </div>
+      </div>
+      <div class="card-body">
+        <div class="mta-ui-mock">
+          <div class="mta-ui-titlebar">
+            <i class="fa-solid fa-sliders"></i>
+            <span>Multi-Touch Attribution Configuration</span>
+          </div>
+          <div class="mta-ui-body">
+            <div class="mta-section">
+              <div class="mta-section-title">Engagement Signals</div>
+              <div class="signal-list">
+                <div class="signal-item selected" onclick="toggleSignal(this)">
+                  <div class="signal-check"><i class="fa-solid fa-check"></i></div>
+                  <div class="signal-item-name">Product Page View</div>
+                  <div class="signal-item-type">Browse</div>
+                </div>
+                <div class="signal-item selected" onclick="toggleSignal(this)">
+                  <div class="signal-check"><i class="fa-solid fa-check"></i></div>
+                  <div class="signal-item-name">Add to Cart</div>
+                  <div class="signal-item-type">Engagement</div>
+                </div>
+                <div class="signal-item selected" onclick="toggleSignal(this)">
+                  <div class="signal-check"><i class="fa-solid fa-check"></i></div>
+                  <div class="signal-item-name">Email Click-through</div>
+                  <div class="signal-item-type">Campaign</div>
+                </div>
+                <div class="signal-item" onclick="toggleSignal(this)">
+                  <div class="signal-check"><i class="fa-solid fa-check"></i></div>
+                  <div class="signal-item-name">Ad Impression</div>
+                  <div class="signal-item-type">Campaign</div>
+                </div>
+              </div>
+            </div>
+            <div class="mta-section">
+              <div class="mta-section-title">Conversion Metric</div>
+              <div class="conversion-metric-box">
+                <div class="conv-icon"><i class="fa-solid fa-bullseye"></i></div>
+                <div class="conv-text">
+                  <div class="conv-label">Primary conversion</div>
+                  <div class="conv-value">Purchase Completed</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Completion -->
+  <div class="completion-banner" id="completionBanner">
+    <div class="completion-inner">
+      <i class="fa-solid fa-circle-check"></i>
+      <h3>Attribution Pipeline Complete</h3>
+      <p>Your engagement signals are now flowing through the Multi-Touch Attribution engine, assigning fractional credit across all touchpoints in the customer journey.</p>
+    </div>
+  </div>
+</div>
+
+<script>
+let currentStep = 0;
+const totalSteps = 4;
+
+function advanceStep() {
+  if (currentStep >= totalSteps) return;
+  currentStep++;
+  updateUI();
+}
+
+function resetFlow() {
+  currentStep = 0;
+  updateUI();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function updateUI() {
+  const nextBtn = document.getElementById('nextBtn');
+  const nextBtnText = document.getElementById('nextBtnText');
+  const resetBtn = document.getElementById('resetBtn');
+
+  // Update progress bar
+  document.querySelectorAll('.progress-step').forEach(el => {
+    const s = parseInt(el.dataset.step);
+    el.classList.remove('active', 'done');
+    if (s < currentStep) el.classList.add('done');
+    else if (s === currentStep) el.classList.add('active');
+  });
+  document.querySelectorAll('.progress-line').forEach((el, i) => {
+    el.classList.toggle('filled', i < currentStep - 1);
+  });
+
+  // Show/hide step cards
+  for (let i = 1; i <= totalSteps; i++) {
+    const card = document.getElementById('step' + i);
+    const conn = document.getElementById('conn' + (i - 1));
+    if (i <= currentStep) {
+      card.classList.add('visible');
+      if (i < currentStep) card.classList.add('past');
+      else card.classList.remove('past');
+    } else {
+      card.classList.remove('visible', 'past');
+    }
+    if (conn) {
+      conn.classList.toggle('visible', i <= currentStep);
+    }
+  }
+
+  // Completion banner
+  document.getElementById('completionBanner').classList.toggle('visible', currentStep >= totalSteps);
+
+  // Button states
+  if (currentStep === 0) {
+    nextBtnText.textContent = 'Start';
+    nextBtn.querySelector('i').className = 'fa-solid fa-play';
+    nextBtn.disabled = false;
+    resetBtn.style.display = 'none';
+  } else if (currentStep < totalSteps) {
+    nextBtnText.textContent = 'Next Step';
+    nextBtn.querySelector('i').className = 'fa-solid fa-arrow-right';
+    nextBtn.disabled = false;
+    resetBtn.style.display = 'inline-flex';
+  } else {
+    nextBtnText.textContent = 'Complete';
+    nextBtn.querySelector('i').className = 'fa-solid fa-check';
+    nextBtn.disabled = true;
+    resetBtn.style.display = 'inline-flex';
+  }
+
+  // Scroll to latest step
+  if (currentStep > 0) {
+    setTimeout(() => {
+      const el = document.getElementById('step' + currentStep);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 100);
+  }
+}
+
+function toggleSignal(el) {
+  el.classList.toggle('selected');
+}
+</script>
+</body>
+</html>
